@@ -9,6 +9,7 @@ on:
     paths:
       - "charts/**"
       - ".github/workflows/cd.yaml"
+  workflow_dispatch:
 
 env:
   HELM_VERSION: "v3.17.1"
