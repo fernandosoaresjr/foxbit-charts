@@ -1,0 +1,89 @@
+name: CD
+
+# CD dos Helm charts: ao mudar a version do Chart.yaml na main, empacota o chart,
+# publica como artefato OCI no GHCR e cria uma GitHub Release com changelog.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "charts/**"
+      - ".github/workflows/cd.yaml"
+
+env:
+  HELM_VERSION: "v3.17.1"
+  CHART: charts/microservice
+
+concurrency:
+  group: charts-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Package & Publish (OCI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # criar tag/release
+      packages: write # push do chart OCI no GHCR
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Resolve version & detect publish
+        id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(awk '/^version:/{print $2; exit}' "$CHART/Chart.yaml")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # Publica se a release dessa version ainda não existe (cobre o primeiro
+          # publish e garante idempotência). O bump da version é exigido no CI (PR).
+          TAG="microservice-${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG já existe; nada a publicar."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $TAG não existe; publicando $VERSION."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package chart
+        if: steps.ver.outputs.publish == 'true'
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm dependency build "$CHART"
+          helm package "$CHART" --destination dist
+
+      - name: Login & push to GHCR (OCI)
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "dist/microservice-${VERSION}.tgz" "oci://ghcr.io/${OWNER}/foxbit-charts"
+          echo "Publicado: oci://ghcr.io/${OWNER}/foxbit-charts/microservice:${VERSION}"
+
+      - name: Create GitHub Release (changelog)
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="microservice-${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG já existe; pulando."
+            exit 0
+          fi
+          gh release create "$TAG" "dist/microservice-${VERSION}.tgz" \
+            --title "microservice $VERSION" \
+            --generate-notes

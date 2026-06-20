@@ -1,0 +1,30 @@
+apiVersion: v2
+name: microservice
+description: |
+  Helm chart genérico para microsserviços HTTP stateless. Faz deploy de um
+  Deployment + Service (ClusterIP), com cache Redis opcional (interno via subchart
+  bitnami/redis ou externo), ConfigMap/Secret, probes, securityContext não-root e
+  integração opcional com o Prometheus Operator (ServiceMonitor). Foi extraído do
+  desafio foxbit-calc e é consumido por ele.
+type: application
+
+# Versão do chart (SemVer). Incremente a cada mudança no chart.
+version: 0.1.0
+
+# Versão da aplicação empacotada. Sobrescrita pelo CI com a tag da imagem.
+appVersion: "1.0.0"
+
+keywords:
+  - microservice
+  - http
+  - api
+  - redis
+  - prometheus
+
+dependencies:
+  # Redis interno (usado quando cache.enabled=true e cache.type=internal).
+  # Habilitado por redis.enabled. Versão fixada para builds reprodutíveis.
+  - name: redis
+    version: "27.0.10"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: redis.enabled

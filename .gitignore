@@ -1,0 +1,9 @@
+# Helm: dependências baixadas e pacotes empacotados
+charts/*/charts/
+charts/*/tests/__snapshot__/
+*.tgz
+
+.DS_Store
+*.swp
+.vscode/
+.idea/
